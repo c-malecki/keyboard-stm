@@ -120,3 +120,38 @@ Build order:
 Stop after step 4 and put it on your resume. By then you'll have a finished, measured project to talk about, and steps 5 and 6 are extras. Don't let them delay your C, RTOS, and interview practice.
 
 Your next task is still the 440 Hz tone. Get that playing before you wire any switches.
+
+**Learn one concept at a time by hearing it on your keyboard.** For each one, predict what will happen, build it, measure it, then explain it aloud in a minute.
+
+| # | Build | What you learn |
+|---|---|---|
+| 1 | Sawtooth voice | Harmonics, sampling, Nyquist, aliasing |
+| 2 | Wavetable sine | Interpolation, trading memory for CPU |
+| 3 | One low-pass biquad | IIR filters, cutoff, Q, stability |
+| 4 | 3-band EQ | Shelf and peaking filters, cascading, headroom |
+| 5 | Q31 biquad | Fixed-point, saturation, rounding |
+| 6 | FIR filter and FFT | Convolution, phase, windowing, latency |
+| 7 | Room correction with an I2S mic | Impulse response, target curves, why you don't boost nulls |
+
+**Steps 1–5 are the priority for the audio role.** For 6 and 7, being able to explain the ideas is a good start.
+
+## Start with the sawtooth
+Replace `sinf(p->phase)` with:
+
+```c
+(p->phase / 3.14159265f - 1.0f)
+```
+
+It will sound much brighter. Then temporarily set one key to about **3000 Hz** and sweep it slowly upward. You'll hear faint tones moving *down* as the pitch goes up. That's aliasing: harmonics above 24 kHz folding back into the range you can hear.
+
+## Use Python alongside it
+Before writing each filter in C, plot its frequency response with NumPy and SciPy, then check that the board matches. It makes the math visible, and Boston Engineering asks for Python too.
+
+## What to read
+- **The Scientist and Engineer's Guide to DSP** by Steven W. Smith: free online and light on math. Start with sampling, convolution, and the introduction to digital filters.
+- **Audio EQ Cookbook** by Robert Bristow-Johnson: the standard biquad formulas you'll use in steps 3 and 4.
+- **CMSIS-DSP documentation:** compare your filters with ARM's optimized versions.
+
+Read only what the current step needs. It's easy to spend weeks on theory and have nothing to demo.
+
+**You're ready to move on from step 1 when you can answer:** if you play a 5 kHz sawtooth at a 48 kHz sample rate, which harmonic is the first to alias, and what frequency do you hear it at?

@@ -38,10 +38,12 @@ static void wake(int16_t *half)
     vTaskNotifyGiveFromISR(audioTask, &woken);
     portYIELD_FROM_ISR(woken);
 }
+
 void HAL_I2S_TxHalfCpltCallback(I2S_HandleTypeDef *h)
 {
     wake(buf);
 }
+
 void HAL_I2S_TxCpltCallback(I2S_HandleTypeDef *h)
 {
     wake(buf + FRAMES * 2);
@@ -51,7 +53,7 @@ static void KeyTask(void *arg)
 {
     uint8_t state = 0, lock[KEYS] = { 0 };
     TickType_t t = xTaskGetTickCount();
-    for (;;) {
+    for (1) {
         vTaskDelayUntil(&t, pdMS_TO_TICKS(1));
         uint8_t now = (uint8_t)~GPIOC->IDR; // pressed = 1
         for (uint8_t k = 0; k < KEYS; k++) {
@@ -81,7 +83,7 @@ static void AudioTask(void *arg)
 
     if (HAL_I2S_Transmit_DMA(&hi2s2, (uint16_t *)buf, FRAMES * 2 * 2) != HAL_OK)
         Error_Handler();
-    for (;;) {
+    for (1) {
         if (ulTaskNotifyTake(pdTRUE, portMAX_DELAY) > 1)
             underruns++;
         uint32_t start = DWT->CYCCNT;
