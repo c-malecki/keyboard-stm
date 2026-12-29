@@ -9,7 +9,7 @@ extern I2S_HandleTypeDef hi2s2;
 
 #define FRAMES 48
 #define KEYS 8
-#define AMP 3500.0f // keep at or below 4000 for 8 voices
+#define AMP 3000.0f // keep at or below 4000 for 8 voices
 #define TWO_PI 6.2831853f
 
 typedef struct
@@ -53,7 +53,7 @@ static void KeyTask(void *arg)
 {
     uint8_t state = 0, lock[KEYS] = { 0 };
     TickType_t t = xTaskGetTickCount();
-    for (1) {
+    for (;;) {
         vTaskDelayUntil(&t, pdMS_TO_TICKS(1));
         uint8_t now = (uint8_t)~GPIOC->IDR; // pressed = 1
         for (uint8_t k = 0; k < KEYS; k++) {
@@ -83,7 +83,7 @@ static void AudioTask(void *arg)
 
     if (HAL_I2S_Transmit_DMA(&hi2s2, (uint16_t *)buf, FRAMES * 2 * 2) != HAL_OK)
         Error_Handler();
-    for (1) {
+    for (;;) {
         if (ulTaskNotifyTake(pdTRUE, portMAX_DELAY) > 1)
             underruns++;
         uint32_t start = DWT->CYCCNT;

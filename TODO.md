@@ -1,9 +1,6 @@
-Build a **real-time 3-band EQ** on the STM32G474. The board generates its own test signals, so you don't need an audio input to start. You need the G474, one I2S amp, and a 4–8 Ω speaker.
-
 **Signal path:** tone/noise generator → 3 biquads → circular DMA → I2S → amp → speaker
 
 ## Wiring
-This assumes a Nucleo-G474RE and a MAX98357A-type amp, so check your boards' labels.
 
 | STM32 (I2S2) | Amp |
 |---|---|
@@ -12,7 +9,16 @@ This assumes a Nucleo-G474RE and a MAX98357A-type amp, so check your boards' lab
 | PB15 (SD) | DIN |
 | 5V / GND | VIN / GND |
 
-**Never ground either speaker output or connect one to a line input.** Both sides are driven on this type of amp. Start at low volume.
+| STM32 (GPIO) | Notes |
+|---|---|
+| PC0 | C4 |
+| PC1 | D4 |
+| PC2 | E4 |
+| PC3 | F4 |
+| PC4 | G4 |
+| PC5 | A4 |
+| PC6 | B4 |
+| PC7 | C5 |
 
 ## Milestones
 1. **Tone:** play a clean 440 Hz sine. In CubeMX, set I2S2 to master transmit, Philips, 16-bit, 48 kHz, with circular half-word DMA.
@@ -22,91 +28,6 @@ This assumes a Nucleo-G474RE and a MAX98357A-type amp, so check your boards' lab
 5. **Optimize:** compare your float biquad with a Q31 version, then CMSIS-DSP.
 6. **C++:** rewrite the biquad as a small class with no heap use.
 7. **Room correction:** add an I2S microphone later, play a sweep, measure the response, and apply cuts.
-
-**Milestones 1–4 are your interview-ready version.**
-
-## Core of milestones 1 and 2
-
-```c
-#define FRAMES 48                       // 1 ms at 48 kHz
-static int16_t buf[FRAMES * 2 * 2];     // stereo, two halves
-static int16_t *volatile ready;
-static TaskHandle_t audioTask;          // set by xTaskCreate
-static volatile uint32_t underruns;
-
-static void wake(int16_t *half) {
-    BaseType_t woken = pdFALSE;
-    ready = half;
-    vTaskNotifyGiveFromISR(audioTask, &woken);
-    portYIELD_FROM_ISR(woken);
-}
-void HAL_I2S_TxHalfCpltCallback(I2S_HandleTypeDef *h) { wake(buf); }
-void HAL_I2S_TxCpltCallback(I2S_HandleTypeDef *h)     { wake(buf + FRAMES * 2); }
-
-void AudioTask(void *arg) {
-    const float step = 2.0f * 3.14159265f * 440.0f / 48000.0f;
-    float phase = 0.0f;
-    HAL_I2S_Transmit_DMA(&hi2s2, (uint16_t *)buf, FRAMES * 2 * 2);
-    for (;;) {
-        if (ulTaskNotifyTake(pdTRUE, portMAX_DELAY) > 1) underruns++;
-        int16_t *out = ready;
-        for (int i = 0; i < FRAMES; i++) {
-            int16_t s = (int16_t)(3000.0f * sinf(phase));
-            out[2 * i] = out[2 * i + 1] = s;
-            phase += step;
-            if (phase > 6.2831853f) phase -= 6.2831853f;
-        }
-    }
-}
-```
-
-I haven't run this on hardware. Two likely snags:
-- **DMA interrupt priority:** it must be numerically equal to or greater than `configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY`.
-- **Sample rate:** it may not be exactly 48 kHz. Measure WS with your logic analyzer and work out why, because clocking is a good interview topic.
-
-## Start now
-Get milestone 1 playing, then capture BCLK, WS, and SD on the logic analyzer. Before moving on, answer this without notes: **why does the DMA buffer have two halves, and what do you hear if you miss the deadline?**
-
-Send me your answer and the capture, and I'll review them as your interviewer. Which amp module and speaker do you have?
-
-That's everything you need: **the MAX98357A works well here, and a 4 Ω speaker is within its spec.** It needs no MCLK and accepts 3.3 V logic while running from 5 V, so the wiring and code above still apply.
-
-## Amp setup
-- **GAIN:** leave it unconnected for 9 dB.
-- **SD:** this is shutdown/channel select, *not* serial data. Most breakouts pull it up to play a mono mix of left and right. If yours is silent, check this pin first.
-- **DIN:** this is where the STM32's I2S data pin (PB15) goes.
-- **Speaker:** use one rated for 3 W or more if you have it. The amp can deliver about 3 W into 4 Ω at 5 V. The code's 3000 amplitude is only about 9% of full scale, or tens of milliwatts, so start there.
-- **Power:** the Nucleo's 5 V pin is fine at this volume. Use your bench supply at 5 V with a shared ground before turning it up.
-
-## First session
-1. In CubeMX, set the system clock to 170 MHz and enable I2S2 TX with circular DMA. Turn MCLK output off.
-2. Enable FreeRTOS and move the HAL timebase from SysTick to a spare timer, such as TIM6.
-3. Before connecting the speaker, capture BCLK, WS, and DIN at 24 MS/s if your analyzer supports it.
-4. Check the capture:
-
-| Signal | Expect |
-|---|---|
-| WS | About 48 kHz |
-| BCLK | 32 × WS, about 1.536 MHz |
-| DIN | Changing data, MSB one BCLK after each WS edge |
-
-5. Power down, connect the speaker, and play the tone.
-
-**If it doesn't work:**
-- **No clocks:** DMA or I2S never started.
-- **Good clocks, no sound:** check SD, DIN, and power.
-- **Buzzing or a rough tone:** check for missed deadlines or the wrong data width.
-
-## Predict before you measure
-With a 170 MHz I2S clock and 16-bit stereo frames, the hardware can only divide by whole numbers:
-
-`WS = 170 MHz / (32 × N)`
-
-**Which N gets closest to 48 kHz, what sample rate does it give, and what is the percentage error?** Then tell me what happens over time if a source running at exactly 48 kHz feeds this output.
-
-Send me your answers with the capture. That second question leads into clock drift, a real problem in audio products.
-
-...
 
 Build order:
 
@@ -155,3 +76,118 @@ Before writing each filter in C, plot its frequency response with NumPy and SciP
 Read only what the current step needs. It's easy to spend weeks on theory and have nothing to demo.
 
 **You're ready to move on from step 1 when you can answer:** if you play a 5 kHz sawtooth at a 48 kHz sample rate, which harmonic is the first to alias, and what frequency do you hear it at?
+
+**That explains it.** The byte-wide peripheral setting was corrupting the sample size, which is why 300 and 3000 turned harsh. Before wiring keys, confirm 300 is now clean and much quieter.
+
+## audio.c
+`audio.h` and `main.c` don't change.
+
+```c
+#include "audio.h"
+#include "main.h"
+#include "FreeRTOS.h"
+#include "task.h"
+#include "queue.h"
+#include <math.h>
+
+extern I2S_HandleTypeDef hi2s2;
+
+#define FRAMES 48
+#define KEYS   8
+#define AMP    500.0f                   // keep at or below 4000 for 8 voices
+#define TWO_PI 6.2831853f
+
+typedef struct { uint8_t key, on; } KeyEvent;
+typedef struct { float phase, step, env, target; } Voice;
+
+static const float freq[KEYS] = {261.63f, 293.66f, 329.63f, 349.23f,
+                                 392.00f, 440.00f, 493.88f, 523.25f};
+static Voice voice[KEYS];
+static int16_t buf[FRAMES * 2 * 2];
+static int16_t *volatile ready;
+static TaskHandle_t audioTask;
+static QueueHandle_t keys;
+static volatile uint32_t underruns, worst;
+
+static void wake(int16_t *half) {
+    BaseType_t woken = pdFALSE;
+    ready = half;
+    vTaskNotifyGiveFromISR(audioTask, &woken);
+    portYIELD_FROM_ISR(woken);
+}
+void HAL_I2S_TxHalfCpltCallback(I2S_HandleTypeDef *h) { wake(buf); }
+void HAL_I2S_TxCpltCallback(I2S_HandleTypeDef *h)     { wake(buf + FRAMES * 2); }
+
+static void KeyTask(void *arg) {
+    uint8_t state = 0, lock[KEYS] = {0};
+    TickType_t t = xTaskGetTickCount();
+    for (;;) {
+        vTaskDelayUntil(&t, pdMS_TO_TICKS(1));
+        uint8_t now = (uint8_t)~GPIOC->IDR;         // pressed = 1
+        for (uint8_t k = 0; k < KEYS; k++) {
+            if (lock[k]) { lock[k]--; continue; }
+            uint8_t bit = 1u << k;
+            if ((now ^ state) & bit) {
+                state ^= bit;
+                lock[k] = 10;                       // ignore bounce for 10 ms
+                KeyEvent e = { k, (now & bit) != 0 };
+                xQueueSend(keys, &e, 0);
+            }
+        }
+    }
+}
+
+static void AudioTask(void *arg) {
+    for (int v = 0; v < KEYS; v++) voice[v].step = TWO_PI * freq[v] / 48000.0f;
+
+    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+    DWT->CYCCNT = 0;
+    DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+
+    if (HAL_I2S_Transmit_DMA(&hi2s2, (uint16_t *)buf, FRAMES * 2 * 2) != HAL_OK)
+        Error_Handler();
+    for (;;) {
+        if (ulTaskNotifyTake(pdTRUE, portMAX_DELAY) > 1) underruns++;
+        uint32_t start = DWT->CYCCNT;
+
+        KeyEvent e;
+        while (xQueueReceive(keys, &e, 0) == pdTRUE)
+            voice[e.key].target = e.on ? 1.0f : 0.0f;
+
+        int16_t *out = ready;
+        for (int i = 0; i < FRAMES; i++) {
+            float mix = 0.0f;
+            for (int v = 0; v < KEYS; v++) {
+                Voice *p = &voice[v];
+                p->env += 0.002f * (p->target - p->env);   // ~10 ms fade
+                mix += p->env * sinf(p->phase);
+                p->phase += p->step;
+                if (p->phase > TWO_PI) p->phase -= TWO_PI;
+            }
+            out[2 * i] = out[2 * i + 1] = (int16_t)lrintf(AMP * mix);
+        }
+
+        uint32_t used = DWT->CYCCNT - start;
+        if (used > worst) worst = used;
+    }
+}
+
+void Audio_Start(void) {
+    keys = xQueueCreate(16, sizeof(KeyEvent));
+    if (keys == NULL ||
+        xTaskCreate(AudioTask, "audio", 512, NULL, configMAX_PRIORITIES - 1, &audioTask) != pdPASS ||
+        xTaskCreate(KeyTask, "keys", 256, NULL, configMAX_PRIORITIES - 2, NULL) != pdPASS)
+        Error_Handler();
+}
+```
+
+I haven't run this on hardware.
+
+## Bring it up
+1. **Wire one key first.** It should be silent until pressed, then fade in and out without clicks.
+2. Add the other seven and try a chord: C, E, and G.
+3. Check `worst`. All eight voices are calculated even when silent, so expect up to about 130,000 of your 170,000 cycles. If it's higher, build with `-O2`.
+
+**If a note plays constantly,** that pin is reading low: check for a switch turned 90° or a missing pull-up.
+
+Send me `worst` once it plays. That number is your "before" for the wavetable optimization.

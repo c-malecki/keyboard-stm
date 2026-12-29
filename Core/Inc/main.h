@@ -82,7 +82,7 @@ void Error_Handler(void);
 #define KEY_A4_GPIO_Port GPIOC
 #define KEY_B4_Pin GPIO_PIN_6
 #define KEY_B4_GPIO_Port GPIOC
-#define KEY_C5_Pin GPIO_PIN_7
+#define KEY_C5_Pin GPIO_PIN_9
 #define KEY_C5_GPIO_Port GPIOC
 #define T_SWDIO_Pin GPIO_PIN_13
 #define T_SWDIO_GPIO_Port GPIOA
