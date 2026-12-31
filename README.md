@@ -12,3 +12,7 @@ The way I intend to go about this is in stages or "versions." Each stage will ha
 
 I intend to first master simpler concepts and architecture before redesigning a newer version with more capabilities.
 
+### Outline of Stages
+Stage 1
+- 8 keys that play an octave (C4 to C5)
+- 
