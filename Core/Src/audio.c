@@ -9,7 +9,7 @@ extern I2S_HandleTypeDef hi2s2;
 
 #define FRAMES 48
 #define KEYS 8
-#define AMP 3500.0f // keep at or below 4000 for 8 voices
+#define AMP 1000.0f
 #define TWO_PI 6.2831853f
 
 typedef struct
@@ -29,7 +29,8 @@ static int16_t buf[FRAMES * 2 * 2];
 static int16_t *volatile ready;
 static TaskHandle_t audioTask;
 static QueueHandle_t keys;
-static volatile uint32_t underruns, worst;
+static volatile uint32_t underruns;
+static volatile uint32_t worst;
 
 static void wake(int16_t *half)
 {
@@ -51,9 +52,11 @@ void HAL_I2S_TxCpltCallback(I2S_HandleTypeDef *h)
 
 static void KeyTask(void *arg)
 {
-    uint8_t state = 0, lock[KEYS] = { 0 };
+    uint8_t state = 0;
+    uint8_t lock[KEYS] = { 0 };
     TickType_t t = xTaskGetTickCount();
-    for (1) {
+
+    for (;;) {
         vTaskDelayUntil(&t, pdMS_TO_TICKS(1));
         uint8_t now = (uint8_t)~GPIOC->IDR; // pressed = 1
         for (uint8_t k = 0; k < KEYS; k++) {
@@ -83,7 +86,17 @@ static void AudioTask(void *arg)
 
     if (HAL_I2S_Transmit_DMA(&hi2s2, (uint16_t *)buf, FRAMES * 2 * 2) != HAL_OK)
         Error_Handler();
-    for (1) {
+
+    // added for sawtooth
+    // 5 kHz low-pass, Q = 0.707
+    float w = TWO_PI * 5000.0f / 48000.0f, c = cosf(w); // try 300.0f, then 5000.0f
+    float al = sinf(w) / (2.0f * 0.707f), a0 = 1.0f + al;
+    float b0 = (1.0f - c) / 2.0f / a0, b1 = 2.0f * b0, b2 = b0;
+    float a1 = -2.0f * c / a0, a2 = (1.0f - al) / a0;
+    float z1 = 0.0f, z2 = 0.0f;
+    //
+
+    for (;;) {
         if (ulTaskNotifyTake(pdTRUE, portMAX_DELAY) > 1)
             underruns++;
         uint32_t start = DWT->CYCCNT;
@@ -98,12 +111,26 @@ static void AudioTask(void *arg)
             for (int v = 0; v < KEYS; v++) {
                 Voice *p = &voice[v];
                 p->env += 0.002f * (p->target - p->env); // ~10 ms fade
-                mix += p->env * sinf(p->phase);
+
+                // mix += p->env * sinf(p->phase); // sine
+
+                // added for sawtooth
+                mix += p->env * (p->phase * 0.3183099f - 1.0f); // saw, -1 to 1
+
                 p->phase += p->step;
                 if (p->phase > TWO_PI)
                     p->phase -= TWO_PI;
             }
-            out[2 * i] = out[2 * i + 1] = (int16_t)lrintf(AMP * mix);
+            // added for sawtooth
+            float y = b0 * mix + z1;
+            z1 = b1 * mix - a1 * y + z2;
+            z2 = b2 * mix - a2 * y;
+            //
+
+            // out[2 * i] = out[2 * i + 1] = (int16_t)lrintf(AMP * mix);
+
+            // added for sawtooth
+            out[2 * i] = out[2 * i + 1] = (int16_t)lrintf(AMP * y);
         }
 
         uint32_t used = DWT->CYCCNT - start;
